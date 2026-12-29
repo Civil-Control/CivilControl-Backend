@@ -19,6 +19,8 @@ public interface AttendanceRecordRepository extends JpaRepository<AttendanceReco
     boolean existsByEmployeeIdAndDateAndTimeAndMovementType(
             Long employeeId, LocalDate date, LocalTime time, MovementType movementType);
 
+    boolean existsByEmployeeIdAndDateAndTime(Long employeeId, LocalDate date, LocalTime time);
+
     List<AttendanceRecord> findByEmployeeIdAndDateOrderByTimeAsc(Long employeeId, LocalDate date);
 
     @Query("SELECT ar FROM AttendanceRecord ar " +

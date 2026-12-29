@@ -17,8 +17,8 @@ import PSG.backEnd.service.webhook.BiometricPayloadParser;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -121,6 +121,12 @@ public class BiometricWebhookService implements IBiometricWebhookService {
             LocalDate date = event.timestamp().toLocalDate();
             LocalTime time = event.timestamp().toLocalTime();
 
+            if (attendanceRecordRepository.existsByEmployeeIdAndDateAndTime(employee.getId(), date, time)) {
+                log.debug("Duplicate attendance event ignored: tenant={}, employeeId={}, date={}, time={}",
+                        tenantId, employee.getId(), date, time);
+                return;
+            }
+
             // 7. Determine movement type (toggle: first of day = ENTRADA, then alternate)
             MovementType movementType = resolveMovementType(employee.getId(), date);
 
@@ -134,18 +140,18 @@ public class BiometricWebhookService implements IBiometricWebhookService {
                     .build();
             record.setTenantId(tenantId);
 
-            try {
-                attendanceRecordRepository.save(record);
-                log.info("AttendanceRecord created: tenant={}, employeeId={}, date={}, time={}, type={}, brand={}",
-                        tenantId, employee.getId(), date, time, movementType, normalizedBrand);
-            } catch (DataIntegrityViolationException e) {
-                // Duplicate record — silently ignore
-                log.debug("Duplicate attendance event ignored: tenant={}, employeeId={}, date={}, time={}",
-                        tenantId, employee.getId(), date, time);
-            }
+            attendanceRecordRepository.save(record);
+            log.info("AttendanceRecord created: tenant={}, employeeId={}, date={}, time={}, type={}, brand={}",
+                    tenantId, employee.getId(), date, time, movementType, normalizedBrand);
         } finally {
             TenantContext.setCurrentTenant(previousTenant);
         }
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordFailure(String brand, String rawPayload, String errorMessage) {
+        saveOrphan(brand == null ? "unknown" : brand.toLowerCase().trim(), rawPayload, errorMessage);
     }
 
     /**

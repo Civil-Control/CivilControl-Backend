@@ -16,4 +16,10 @@ public interface IBiometricWebhookService {
      * @param rawPayload   the raw JSON body from the device
      */
     void process(String webhookToken, String brand, String rawPayload);
+
+    /**
+     * Stores an unexpected processing failure in the dead-letter queue using an
+     * independent transaction, so it survives the rollback of the failed one.
+     */
+    void recordFailure(String brand, String rawPayload, String errorMessage);
 }

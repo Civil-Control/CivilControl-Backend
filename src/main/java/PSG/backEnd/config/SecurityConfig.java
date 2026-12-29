@@ -77,6 +77,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/webhook/**").permitAll()
                         // WebSocket handshake — JWT validated in STOMP CONNECT frame by WebSocketJwtInterceptor
                         .requestMatchers("/ws/**").permitAll()
+                        .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         // Swagger/OpenAPI endpoints
                         .requestMatchers(
                                 "/v3/api-docs/**",

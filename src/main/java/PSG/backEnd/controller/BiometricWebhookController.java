@@ -54,8 +54,17 @@ public class BiometricWebhookController {
         // Log extra temporal para ver el JSON crudo en la consola y confirmar que llegó
         log.info("Contenido del payload extraído: {}", rawPayload);
 
-        webhookService.process(webhookToken, brand, rawPayload);
-        
+        try {
+            webhookService.process(webhookToken, brand, rawPayload);
+        } catch (Exception e) {
+            log.error("Biometric webhook processing failed: token={}, brand={}", webhookToken, brand, e);
+            try {
+                webhookService.recordFailure(brand, rawPayload, "Unexpected error: " + e);
+            } catch (Exception inner) {
+                log.error("CRITICAL — could not store failed biometric payload", inner);
+            }
+        }
+
         return ResponseEntity.ok().build();
     }
 }
