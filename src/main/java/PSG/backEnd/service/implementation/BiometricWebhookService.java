@@ -5,7 +5,10 @@ import PSG.backEnd.model.entity.Tenant;
 import PSG.backEnd.model.entity.employee.AttendanceRecord;
 import PSG.backEnd.model.entity.employee.Employee;
 import PSG.backEnd.model.enums.employee.MovementType;
+import PSG.backEnd.model.entity.BiometricDevice;
+import PSG.backEnd.model.entity.Building;
 import PSG.backEnd.repository.AttendanceRecordRepository;
+import PSG.backEnd.repository.BiometricDeviceRepository;
 import PSG.backEnd.repository.EmployeeRepository;
 import PSG.backEnd.repository.OrphanBiometricLogRepository;
 import PSG.backEnd.repository.TenantRepository;
@@ -49,6 +52,7 @@ public class BiometricWebhookService implements IBiometricWebhookService {
     private final EmployeeRepository employeeRepository;
     private final OrphanBiometricLogRepository orphanBiometricLogRepository;
     private final TenantRepository tenantRepository;
+    private final BiometricDeviceRepository biometricDeviceRepository;
     private final EntityManager entityManager;
 
     @Override
@@ -136,6 +140,7 @@ public class BiometricWebhookService implements IBiometricWebhookService {
                     .date(date)
                     .time(time)
                     .movementType(movementType)
+                    .building(resolveBuilding(tenantId, event.deviceMac()))
                     .observation("Registro automático — reloj " + normalizedBrand)
                     .build();
             record.setTenantId(tenantId);
@@ -152,6 +157,21 @@ public class BiometricWebhookService implements IBiometricWebhookService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordFailure(String brand, String rawPayload, String errorMessage) {
         saveOrphan(brand == null ? "unknown" : brand.toLowerCase().trim(), rawPayload, errorMessage);
+    }
+
+    private Building resolveBuilding(Long tenantId, String mac) {
+        if (mac == null) {
+            return null;
+        }
+        Optional<BiometricDevice> existing = biometricDeviceRepository.findByTenantIdAndMacAddress(tenantId, mac);
+        if (existing.isEmpty()) {
+            biometricDeviceRepository.insertIfAbsent(tenantId, mac, "Reloj " + mac);
+            existing = biometricDeviceRepository.findByTenantIdAndMacAddress(tenantId, mac);
+        }
+        return existing
+                .map(device -> device.getBuilding())
+                .filter(building -> !Boolean.TRUE.equals(building.getDeleted()))
+                .orElse(null);
     }
 
     /**

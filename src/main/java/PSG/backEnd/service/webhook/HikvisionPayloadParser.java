@@ -77,7 +77,8 @@ public class HikvisionPayloadParser implements BiometricPayloadParser {
                     "Invalid 'dateTime' format in Hikvision payload: " + dateTimeNode.asText(), e);
             }
 
-            return new BiometricParsedEvent(employeeDni, timestamp);
+            String mac = root.path("macAddress").asText("").trim().toLowerCase();
+            return new BiometricParsedEvent(employeeDni, timestamp, mac.isEmpty() ? null : mac);
 
         } catch (BiometricParseException e) {
             throw e;

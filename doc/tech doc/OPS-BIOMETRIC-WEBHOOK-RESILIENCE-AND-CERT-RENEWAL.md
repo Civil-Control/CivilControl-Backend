@@ -171,3 +171,55 @@ docker update --restart unless-stopped <frontend> pcc-gateway
 | Log de payload | `BiometricWebhookController` registra el payload completo en INFO (nombres y DNI). Está marcado como temporal. Conviene bajarlo a DEBUG. |
 | Monitoreo | No hay alerta propia si el reloj deja de llegar. Opciones: monitor externo sobre `/actuator/health`, o consulta periódica de `max(date)` en `attendance_records`. |
 | Timer de certbot del host | `certbot.timer` de Debian falla a diario. Se puede desactivar con `sudo systemctl disable --now certbot.timer` una vez confirmada la renovación del cert real. |
+
+---
+
+## 7. Relojes múltiples y asociación a edificio
+
+### 7.1 Funcionamiento
+- Varios relojes pueden usar la **misma URL de webhook** (el token identifica a la empresa, no al dispositivo).
+- Cada evento Hikvision trae el `macAddress` del reloj. El parser lo normaliza a minúsculas y lo pasa al servicio.
+- Si la MAC no existe para la empresa, se crea un dispositivo automáticamente (`Reloj <mac>`, sin edificio) con `INSERT … ON CONFLICT DO NOTHING`. Esto es seguro ante eventos simultáneos y no deja la transacción en rollback-only.
+- Al crear el `AttendanceRecord`, el edificio del dispositivo se copia al registro. Si el dispositivo no tiene edificio, o el edificio fue eliminado, el registro queda sin edificio.
+- Si el payload no trae MAC, el registro se crea igual, sin edificio.
+- Cambiar el edificio de un reloj afecta solo a los registros **futuros**.
+
+### 7.2 Componentes
+| Capa | Elemento |
+|---|---|
+| BD | Migración `V108__create_biometric_devices.sql`, tabla `biometric_devices` (única por `tenant_id, mac_address`) |
+| Backend | `BiometricDevice`, `BiometricDeviceRepository`, `BiometricDeviceService`, `BiometricDeviceController` |
+| API | `GET /api/v1/biometric-devices` (permiso `ATTENDANCE_RECORD_READ`), `PATCH /api/v1/biometric-devices/{id}` (`ATTENDANCE_RECORD_WRITE`) con `name`, `buildingId`, `clearBuilding` |
+| Frontend | Sección "Relojes detectados" en Configuración de empresa, bajo la URL del webhook |
+
+### 7.3 Alta de un reloj nuevo
+1. En la página local del reloj, configurar la URL del webhook (la misma de Configuración de empresa), la hora/zona horaria correctas (UTC-3) y enrolar los empleados con `employeeNo` igual al DNI.
+2. Hacer una fichada de prueba. El reloj aparece solo en Configuración de empresa, sección "Relojes detectados".
+3. Asignarle nombre y edificio, y guardar.
+
+### 7.4 Backfill de registros históricos (script único)
+Los registros automáticos anteriores al deploy no tienen edificio. Se asocian con una sola ejecución, no con una función del sistema. Reemplazar `<ID_EDIFICIO>` y la fecha de corte (día previo a conectar el segundo reloj):
+
+```sql
+-- 1) Vista previa
+SELECT count(*), min(date), max(date)
+FROM attendance_records
+WHERE building_id IS NULL
+  AND observation LIKE 'Registro automático%'
+  AND date < '<FECHA_CORTE>';
+
+-- 2) Aplicar (dentro de una transacción)
+BEGIN;
+UPDATE attendance_records
+SET building_id = <ID_EDIFICIO>
+WHERE building_id IS NULL
+  AND observation LIKE 'Registro automático%'
+  AND date < '<FECHA_CORTE>';
+-- verificar el conteo y luego COMMIT; (o ROLLBACK;)
+```
+Solo toca registros creados por el webhook (por el texto de `observation`) que aún no tienen edificio, así que no modifica los cargados a mano ni los importados por Excel.
+
+### 7.5 Limitaciones
+- La MAC identifica al dispositivo. Si se reemplaza el hardware, el reloj nuevo aparece como un dispositivo nuevo y hay que asignarle el edificio.
+- Los dispositivos no se eliminan desde el sistema.
+- Verificado en una base de prueba: reintentos del mismo evento producen un único registro, la MAC se normaliza, el edificio se copia solo a eventos posteriores a la asignación, y un edificio o dispositivo inexistente devuelve 404.

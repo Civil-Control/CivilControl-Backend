@@ -8,5 +8,6 @@ import java.time.LocalDateTime;
  */
 public record BiometricParsedEvent(
     String employeeDni,
-    LocalDateTime timestamp
+    LocalDateTime timestamp,
+    String deviceMac
 ) {}
